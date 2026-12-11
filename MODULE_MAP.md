@@ -4,6 +4,17 @@ Generated from the current .tg source tree for **tigr-argon2**.
 
 - Distribution/import identifiers: `argon2, blake2b`
 
+## Capabilities
+
+Install with `daomai install tigr-argon2`. Imports: `argon2`, `blake2b`. Dependencies: `tigr-bytesutil`. Verified targets: Windows x64, native release build. See the [install commands and example](README.md#import).
+
+| Task | Public API | Source owner |
+| --- | --- | --- |
+| Derive a key from a password, salt and explicit memory, lane and pass costs | `argon2_hash` | `argon2_impl/kdf/argon2.tg` |
+| Compute a BLAKE2b digest of a byte buffer | `blake2b` | `argon2_impl/hash/blake2b.tg` |
+
+The key derivation API supports Argon2d (variant 0). The BLAKE2b API accepts unkeyed input and a digest length of 1 to 64 bytes.
+
 ## Source ownership
 
 - `argon2_impl/exports/argon2.tg`
