@@ -18,7 +18,7 @@
 # Memory: m KiB are allocated as 8 * m bytes of list[u64]; the default parameters need 19 MiB of
 # words. A parameter set above AR_MAX_KIB is refused (the original would try to allocate it).
 
-from argon2.argon2_impl.hash.blake2b import blake2b
+from blake2b import blake2b
 
 AR_D: int = 0
 AR_I: int = 1
