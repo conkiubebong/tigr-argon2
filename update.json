@@ -1,0 +1,22 @@
+{
+  "name": "tigr-argon2",
+  "description": "Derive keys with Argon2 and compute BLAKE2b digests.",
+  "latest": "v0.2.2",
+  "versions": {
+    "v0.2.2": {
+      "url": "https://github.com/conkiubebong/tigr-argon2/releases/download/v0.2.2/tigr-argon2-v0.2.2.zip",
+      "dependencies": {
+        "tigr-bytesutil": "v0.1.5"
+      },
+      "sha256": "800e4bae1303ee45b539399068501b120541becc7f7009ffe3716a22b936869f",
+      "date": "2026-12-11"
+    }
+  },
+  "imports": [
+    "argon2",
+    "blake2b"
+  ],
+  "verified_targets": [
+    "windows-x64"
+  ]
+}

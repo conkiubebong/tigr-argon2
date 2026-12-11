@@ -1,0 +1,41 @@
+# Argon2 self-test (moved out of argon2.tg by the 2026-12-02 import hygiene
+# pass, so that importing argon2 prints and runs nothing). Prints the
+# BLAKE2b check first, then the RFC 9106 Argon2d vector, exactly as
+# `tigr run argon2.tg` used to. Run from this directory with tigr-bytesutil
+# on TIGR_PATH:
+#
+#   $env:TIGR_PATH = "<new-repos>\tigr-bytesutil"
+#   tigr run test_argon2.tg
+
+from blake2b import blake2b
+from argon2 import argon2_hash
+from hexcodec import bytes_to_hex as to_hex
+
+abc: list[int] = [97, 98, 99]
+digest = blake2b(abc, 64)
+expected_abc = "ba80a53f981c4d0d6a2797b69f12f6e94c212f14685ac4b74b12bb6fdbffa2d17d87c5392aab792dc252d5de4533cc9518d38aa8dbf1925ab92386edd4009923"
+print("blake2b-512(abc) match: " + str(to_hex(digest) == expected_abc))
+print(to_hex(digest))
+
+def repeated_byte(value: int, count: int) -> list[int]:
+    out: list[int] = []
+    i = 0
+    while i < count:
+        out.append(value)
+        i = i + 1
+    return out
+
+# RFC 9106 section 5.1 - the Argon2d test vector: password = 32 bytes of
+# 0x01, salt = 16 bytes of 0x02, secret = 8 bytes of 0x03, AD = 12 bytes of
+# 0x04, p=4, T=32, m=32 (KiB), t=3, v=0x13 (hardcoded into build_h0_input),
+# y=0 (Argon2d). Expected tag fetched from the RFC text via WebFetch, not
+# from memory.
+password = repeated_byte(0x01, 32)
+salt = repeated_byte(0x02, 16)
+secret = repeated_byte(0x03, 8)
+ad = repeated_byte(0x04, 12)
+
+tag = argon2_hash(password, salt, secret, ad, 4, 32, 32, 3, 0)
+expected_tag = "512b391b6f1162975371d30919734294f868e3be3984f3c1a13a4db9fabe4acb"
+print("argon2d RFC9106 5.1 tag match: " + str(to_hex(tag) == expected_tag))
+print(to_hex(tag))
