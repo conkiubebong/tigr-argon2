@@ -11,7 +11,7 @@ Install with `daomai install tigr-argon2`. Imports: `argon2`, `blake2b`. Depende
 | Derive a key from a password, salt and explicit memory, lane and pass costs | `argon2_hash` | `argon2_impl/kdf/argon2.tg` |
 | Compute a BLAKE2b digest of a byte buffer | `blake2b` | `argon2_impl/hash/blake2b.tg` |
 
-The key derivation API supports Argon2d (variant 0). The BLAKE2b API accepts unkeyed input and a digest length of 1 to 64 bytes.
+The key derivation API supports Argon2d (variant 0). `argon2_modes` adds Argon2d, Argon2i and Argon2id (versions 0x10 and 0x13, any lane count, associated data) with `ar_hash`, about 200 ms for the default 19 MiB parameters; `argon2_phc` parses and verifies PHC strings (`phc_verify`, `phc_parse`, `phc_phc_ok`) and builds the default Argon2id string (`phc_hash_with_salt`), checked against the Rust `argon2` 0.5.3 and `password-hash` 0.5.0 crates with golden tests in `tests/`. The BLAKE2b API accepts unkeyed input and a digest length of 1 to 64 bytes.
 
 ## Install
 
@@ -75,42 +75,42 @@ Use the import name shown in each heading. The benchmark source runs as a standa
 
 ### `blake2b`
 
-- `blake2b_rotr(x: u64, n: int) -> u64` — Rotate a 64-bit word right.
-- `blake2b_iv() -> Array[u64, 8]` — Return the eight BLAKE2b initial words.
-- `sigma_row(round_idx: int) -> Array[int, 16]` — Return the message permutation for the requested round.
-- `le_bytes_to_u64(data: list[int], offset: int) -> u64` — Read a full unsigned little-endian word at a byte offset.
-- `u64_to_le_bytes(v: u64, out: list[int]) -> None` — Append an unsigned 64-bit word in little-endian order.
-- `le_word_from(data: list[int], total_len: int, base: int) -> u64` — Read a little-endian word and zero-fill bytes beyond the message length.
-- `words_from_block(data: list[int], total_len: int, block_offset: int) -> Array[u64, 16]` — Load the 16 little-endian words of a padded message block.
-- `g_mix(v: Array[u64, 16], a: int, b: int, c: int, d: int, x: u64, y: u64) -> Array[u64, 16]` — Apply the BLAKE2b G mixing operation to four lanes.
-- `compress(h_in: Array[u64, 8], data: list[int], total_len: int, block_offset: int, t0: u64, t1: u64, is_last: bool) -> Array[u64, 8]` — Compress one message block using the split byte counter and final-block flag.
-- `blake2b(data: list[int], outlen: int) -> list[int]` — Compute an unkeyed BLAKE2b digest of the requested length.
+- `blake2b_rotr(x: u64, n: int) -> u64` â€” Rotate a 64-bit word right.
+- `blake2b_iv() -> Array[u64, 8]` â€” Return the eight BLAKE2b initial words.
+- `sigma_row(round_idx: int) -> Array[int, 16]` â€” Return the message permutation for the requested round.
+- `le_bytes_to_u64(data: list[int], offset: int) -> u64` â€” Read a full unsigned little-endian word at a byte offset.
+- `u64_to_le_bytes(v: u64, out: list[int]) -> None` â€” Append an unsigned 64-bit word in little-endian order.
+- `le_word_from(data: list[int], total_len: int, base: int) -> u64` â€” Read a little-endian word and zero-fill bytes beyond the message length.
+- `words_from_block(data: list[int], total_len: int, block_offset: int) -> Array[u64, 16]` â€” Load the 16 little-endian words of a padded message block.
+- `g_mix(v: Array[u64, 16], a: int, b: int, c: int, d: int, x: u64, y: u64) -> Array[u64, 16]` â€” Apply the BLAKE2b G mixing operation to four lanes.
+- `compress(h_in: Array[u64, 8], data: list[int], total_len: int, block_offset: int, t0: u64, t1: u64, is_last: bool) -> Array[u64, 8]` â€” Compress one message block using the split byte counter and final-block flag.
+- `blake2b(data: list[int], outlen: int) -> list[int]` â€” Compute an unkeyed BLAKE2b digest of the requested length.
 
-- `byte_at(data: list[int], total_len: int, idx: int) -> int` — Read the byte at the given index, using zero beyond the declared length. Re-exported from `byteints`.
+- `byte_at(data: list[int], total_len: int, idx: int) -> int` â€” Read the byte at the given index, using zero beyond the declared length. Re-exported from `byteints`.
 
 ### `argon2`
 
 `argon2` also re-exports `blake2b`, `blake2b_rotr` and `u64_to_le_bytes` with the contracts above.
 
-- `append_all(dst: list[int], src: list[int]) -> None` — Append the source bytes to the destination list.
-- `le32_append(n: int, out: list[int]) -> None` — Append the lower 32 bits as four little-endian bytes.
-- `blake2b_into(data: list[int], outlen: int, out: list[int]) -> None` — Append a BLAKE2b digest to the destination list.
-- `h_prime(input_bytes: list[int], outlen: int) -> list[int]` — Compute the Argon2 variable-length hash H′.
-- `bytes_to_u64_words(data: list[int]) -> list[u64]` — Convert complete groups of eight bytes to little-endian 64-bit words.
-- `words_to_bytes(words: list[u64]) -> list[int]` — Encode words as little-endian bytes.
-- `lo32(x: u64) -> u64` — Extract the low 32 bits of a word.
-- `gb_mix(v: Array[u64, 16], a: int, b: int, c: int, d: int) -> Array[u64, 16]` — Mix four words with Argon2’s BlaMka operation.
-- `gb_step(v: Array[u64, 16]) -> Array[u64, 16]` — Apply one Argon2 permutation step to 16 words.
-- `permute_row(blk: list[u64], row: int) -> None` — Apply the permutation step to one row of the supplied block in place.
-- `permute_col(blk: list[u64], c: int) -> None` — Apply the permutation step to one column pair in place.
-- `permute_p(blk: list[u64]) -> None` — Apply the row and column permutations to one block in place.
-- `argon2_g(x: list[u64], y: list[u64]) -> list[u64]` — Compress two 1 KiB Argon2 blocks into one block.
-- `copy_block_from_memory(memory: list[u64], block_idx: int) -> list[u64]` — Copy one indexed block out of the working memory.
-- `fill_one_block(memory: list[u64], p: int, lane_length: int, segment_length: int, pass_i: int, slice_i: int, lane: int, idx: int) -> None` — Compute and store one block for the specified lane, pass and slice.
-- `fill_memory(memory: list[u64], p: int, m_prime: int, t: int) -> None` — Fill the supplied working memory over the requested number of passes.
-- `seed_lane_initial_blocks(memory: list[u64], h0: list[int], lane: int, lane_length: int) -> None` — Seed the first two blocks of the specified lane from H0.
-- `build_h0_input(password: list[int], salt: list[int], secret: list[int], ad: list[int], p: int, tag_len: int, m_kib: int, t: int, argon2_type: int) -> list[int]` — Encode the Argon2 initial hash input with its parameters and length-prefixed byte lists.
-- `argon2_hash(password: list[int], salt: list[int], secret: list[int], ad: list[int], p: int, tag_len: int, m_kib: int, t: int, argon2_type: int) -> list[int]` — Derive an Argon2d tag from caller-provided password, salt, secret and associated data. Pass type zero.
+- `append_all(dst: list[int], src: list[int]) -> None` â€” Append the source bytes to the destination list.
+- `le32_append(n: int, out: list[int]) -> None` â€” Append the lower 32 bits as four little-endian bytes.
+- `blake2b_into(data: list[int], outlen: int, out: list[int]) -> None` â€” Append a BLAKE2b digest to the destination list.
+- `h_prime(input_bytes: list[int], outlen: int) -> list[int]` â€” Compute the Argon2 variable-length hash Hâ€².
+- `bytes_to_u64_words(data: list[int]) -> list[u64]` â€” Convert complete groups of eight bytes to little-endian 64-bit words.
+- `words_to_bytes(words: list[u64]) -> list[int]` â€” Encode words as little-endian bytes.
+- `lo32(x: u64) -> u64` â€” Extract the low 32 bits of a word.
+- `gb_mix(v: Array[u64, 16], a: int, b: int, c: int, d: int) -> Array[u64, 16]` â€” Mix four words with Argon2â€™s BlaMka operation.
+- `gb_step(v: Array[u64, 16]) -> Array[u64, 16]` â€” Apply one Argon2 permutation step to 16 words.
+- `permute_row(blk: list[u64], row: int) -> None` â€” Apply the permutation step to one row of the supplied block in place.
+- `permute_col(blk: list[u64], c: int) -> None` â€” Apply the permutation step to one column pair in place.
+- `permute_p(blk: list[u64]) -> None` â€” Apply the row and column permutations to one block in place.
+- `argon2_g(x: list[u64], y: list[u64]) -> list[u64]` â€” Compress two 1 KiB Argon2 blocks into one block.
+- `copy_block_from_memory(memory: list[u64], block_idx: int) -> list[u64]` â€” Copy one indexed block out of the working memory.
+- `fill_one_block(memory: list[u64], p: int, lane_length: int, segment_length: int, pass_i: int, slice_i: int, lane: int, idx: int) -> None` â€” Compute and store one block for the specified lane, pass and slice.
+- `fill_memory(memory: list[u64], p: int, m_prime: int, t: int) -> None` â€” Fill the supplied working memory over the requested number of passes.
+- `seed_lane_initial_blocks(memory: list[u64], h0: list[int], lane: int, lane_length: int) -> None` â€” Seed the first two blocks of the specified lane from H0.
+- `build_h0_input(password: list[int], salt: list[int], secret: list[int], ad: list[int], p: int, tag_len: int, m_kib: int, t: int, argon2_type: int) -> list[int]` â€” Encode the Argon2 initial hash input with its parameters and length-prefixed byte lists.
+- `argon2_hash(password: list[int], salt: list[int], secret: list[int], ad: list[int], p: int, tag_len: int, m_kib: int, t: int, argon2_type: int) -> list[int]` â€” Derive an Argon2d tag from caller-provided password, salt, secret and associated data. Pass type zero.
 
 ## Module map
 

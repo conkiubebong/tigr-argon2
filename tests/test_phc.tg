@@ -1,0 +1,44 @@
+# tests/test_phc.tg: argon2_phc against the argon2 / password-hash crates
+# (golden_password.tg, golden_hash.tg).
+
+from argon2_phc import *
+from argon2_modes import AR_MAX_KIB
+from testkit import *
+from golden_password import gp_cases
+from golden_hash import gh_cases
+
+
+def backup_shape_ok(s: str) -> bool:
+    """UserStore::check_backup's test of the password field."""
+    if s == "":
+        return True
+    return s.startswith("$argon2") and phc_phc_ok(s)
+
+
+def main() -> None:
+    t: SkT = SkT("argon2_phc")
+    cases: list[str] = gp_cases()
+    n: int = 0
+    for line in cases:
+        f: list[str] = sk_fields(line)
+        stored: str = sk_text(f[0])
+        pwd: str = sk_text(f[1])
+        label: str = "case " + str(n) + " " + stored
+        t.eq_bool("check " + label, backup_shape_ok(stored), f[2] == "1")
+        t.eq_bool("verify " + label + " pw=" + pwd, phc_verify(stored, pwd), f[3] == "1")
+        n += 1
+    hashes: list[str] = gh_cases()
+    for line in hashes:
+        f2: list[str] = sk_fields(line)
+        got: str = phc_hash_with_salt(sk_text(f2[0]), sk_bytes(f2[1]))
+        t.eq_str("hash " + f2[0], sk_hex_of_text(got), f2[2])
+        t.ok("verify own hash " + f2[0], phc_verify(got, sk_text(f2[0])))
+        t.ok("reject wrong password " + f2[0], not phc_verify(got, sk_text(f2[0]) + "x"))
+    # parameters beyond the allocation cap are refused instead of allocated
+    huge: str = "$argon2id$v=19$m=4294967295,t=1,p=1$AAAAAAAAAAA$AAAAAAAAAAAAAA"
+    t.ok("huge m refused", not phc_verify(huge, "x"))
+    t.ok("cap constant", AR_MAX_KIB == 1048576)
+    t.finish()
+
+
+main()

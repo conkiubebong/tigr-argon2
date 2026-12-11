@@ -1,0 +1,40 @@
+# tests/test_modes.tg: argon2_modes against the argon2 crate (golden_argon2.tg).
+
+import time
+from argon2_modes import *
+from testkit import *
+from golden_argon2 import ga_cases
+
+
+def main() -> None:
+    t: SkT = SkT("argon2_modes")
+    cases: list[str] = ga_cases()
+    n: int = 0
+    for line in cases:
+        f: list[str] = sk_fields(line)
+        algo: int = int(f[0])
+        version: int = int(f[1])
+        m: int = int(f[2])
+        passes: int = int(f[3])
+        lanes: int = int(f[4])
+        tag: int = int(f[5])
+        started: float = time.monotonic()
+        got: list[int] = ar_hash(algo, version, m, passes, lanes, sk_bytes(f[6]), sk_bytes(f[7]), sk_bytes(f[8]), tag)
+        spent: float = time.monotonic() - started
+        t.eq_str("argon2 case " + str(n) + " algo=" + f[0] + " v=" + f[1] + " m=" + f[2] + " t=" + f[3] + " p=" + f[4], sk_to_hex(got), f[9])
+        print("case " + str(n) + " m=" + f[2] + " t=" + f[3] + ": " + str(int(spent * 1000.0)) + " ms")
+        n += 1
+    t.ok("geometry m<8", not ar_geometry_ok(7, 1, 1, 32))
+    t.ok("geometry m<8p", not ar_geometry_ok(15, 1, 2, 32))
+    t.ok("geometry p>0xFFFFFF", not ar_geometry_ok(2000000000, 1, 16777216, 32))
+    t.ok("geometry t=0", not ar_geometry_ok(64, 0, 1, 32))
+    t.ok("geometry tag<4", not ar_geometry_ok(64, 1, 1, 3))
+    t.ok("geometry ok", ar_geometry_ok(8, 1, 1, 4))
+    t.eq_int("block count default", ar_block_count(19456, 1), 19456)
+    t.eq_int("block count rounds down", ar_block_count(305, 3), 300)
+    t.eq_int("block count rounds down 7 lanes", ar_block_count(300, 7), 280)
+    t.eq_int("block count min", ar_block_count(8, 1), 8)
+    t.finish()
+
+
+main()

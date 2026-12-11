@@ -1,0 +1,385 @@
+# core/account/acct_password.tg
+#
+# PHC password-hash strings produced and read the way the Rust crates `argon2` 0.5.3 and
+# `password-hash` 0.5.0 do.
+#
+#   hash:    Argon2::default() (Argon2id, v=19, m=19456, t=2, p=1, 32-byte tag) with a random 16-byte salt
+#            -> `$argon2id$v=19$m=19456,t=2,p=1$<salt b64>$<tag b64>` (B64 = standard alphabet, no padding)
+#   verify:  PasswordHash::new(stored) must parse; then Argon2::default().verify_password: the
+#            algorithm, version, m / t / p, `data` and the tag length come from the stored string, the
+#            salt must decode to at least 8 bytes, the parameters must pass Params::new, and the
+#            recomputed tag must equal the stored one.
+#   check:   PasswordHash::new(s).is_ok() (the shape check of a backup file, see phc_phc_ok).
+#
+# What the golden tests (tests/golden_password.tg) pin: acceptance and rejection of crafted PHC strings
+# (identifier / version / parameter / salt / hash syntax, trailing fields, unknown parameters, duplicate
+# parameters, keyid and data), and the verification result for each against the real crate.
+#
+# Differences from the original, on purpose:
+#   - a stored hash whose memory parameter exceeds AR_MAX_KIB (1 GiB) verifies false instead of
+#     trying to allocate it;
+
+
+from argon2_modes import *
+
+phc_B64: str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
+class PhcBytes:
+    ok: bool
+    data: list[int]
+
+    def __init__(self) -> None:
+        self.ok = False
+        self.data = []
+
+
+def phc_b64_index(c: int) -> int:
+    if c >= 65 and c <= 90:
+        return c - 65
+    if c >= 97 and c <= 122:
+        return c - 71
+    if c >= 48 and c <= 57:
+        return c + 4
+    if c == 43:
+        return 62
+    if c == 47:
+        return 63
+    return -1
+
+
+def phc_b64_decode(s: str, cap: int) -> PhcBytes:
+    """Base64Unpadded::decode (base64ct): only the 64 standard characters, no padding, a length that
+    is not 1 mod 4, zero trailing bits, and at most `cap` decoded bytes."""
+    r: PhcBytes = PhcBytes()
+    n: int = len(s)
+    if n % 4 == 1:
+        return r
+    out: list[int] = []
+    i: int = 0
+    while i + 4 <= n:
+        a: int = phc_b64_index(ord(s[i]))
+        b: int = phc_b64_index(ord(s[i + 1]))
+        c: int = phc_b64_index(ord(s[i + 2]))
+        d: int = phc_b64_index(ord(s[i + 3]))
+        if a < 0 or b < 0 or c < 0 or d < 0:
+            return r
+        out.append(a * 4 + b // 16)
+        out.append((b % 16) * 16 + c // 4)
+        out.append((c % 4) * 64 + d)
+        i += 4
+    rest: int = n - i
+    if rest == 2:
+        a2: int = phc_b64_index(ord(s[i]))
+        b2: int = phc_b64_index(ord(s[i + 1]))
+        if a2 < 0 or b2 < 0 or b2 % 16 != 0:
+            return r
+        out.append(a2 * 4 + b2 // 16)
+    elif rest == 3:
+        a3: int = phc_b64_index(ord(s[i]))
+        b3: int = phc_b64_index(ord(s[i + 1]))
+        c3: int = phc_b64_index(ord(s[i + 2]))
+        if a3 < 0 or b3 < 0 or c3 < 0 or c3 % 4 != 0:
+            return r
+        out.append(a3 * 4 + b3 // 16)
+        out.append((b3 % 16) * 16 + c3 // 4)
+    if len(out) > cap:
+        return r
+    r.ok = True
+    r.data = out
+    return r
+
+
+def phc_b64_encode(data: list[int]) -> str:
+    parts: list[str] = []
+    n: int = len(data)
+    i: int = 0
+    while i + 3 <= n:
+        b0: int = data[i]
+        b1: int = data[i + 1]
+        b2: int = data[i + 2]
+        parts.append(phc_B64[b0 // 4] + phc_B64[(b0 % 4) * 16 + b1 // 16] + phc_B64[(b1 % 16) * 4 + b2 // 64] + phc_B64[b2 % 64])
+        i += 3
+    rest: int = n - i
+    if rest == 1:
+        parts.append(phc_B64[data[i] // 4] + phc_B64[(data[i] % 4) * 16])
+    elif rest == 2:
+        parts.append(phc_B64[data[i] // 4] + phc_B64[(data[i] % 4) * 16 + data[i + 1] // 16] + phc_B64[(data[i + 1] % 16) * 4])
+    return "".join(parts)
+
+
+def phc_ident_ok(s: str) -> bool:
+    """password-hash Ident: 1 to 32 characters of [a-z0-9-]."""
+    n: int = len(s)
+    if n < 1 or n > 32:
+        return False
+    i: int = 0
+    while i < n:
+        c: int = ord(s[i])
+        if not ((c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 45):
+            return False
+        i += 1
+    return True
+
+
+def phc_value_char(c: int) -> bool:
+    return (c >= 65 and c <= 90) or (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 47 or c == 43 or c == 46 or c == 45
+
+
+def phc_value_ok(s: str) -> bool:
+    """password-hash Value: at most 64 characters of [A-Za-z0-9/+.-] (empty allowed)."""
+    n: int = len(s)
+    if n > 64:
+        return False
+    i: int = 0
+    while i < n:
+        if not phc_value_char(ord(s[i])):
+            return False
+        i += 1
+    return True
+
+
+def phc_decimal(s: str) -> int:
+    """Value::decimal as a u32: digits only, no leading zero, at most 4294967295; -1 otherwise."""
+    n: int = len(s)
+    if n == 0 or n > 10:
+        return -1
+    i: int = 0
+    while i < n:
+        c: int = ord(s[i])
+        if c < 48 or c > 57:
+            return -1
+        i += 1
+    if s[0] == "0" and n > 1:
+        return -1
+    v: int = int(s)
+    if v > 4294967295:
+        return -1
+    return v
+
+
+class PhcHash:
+    """A parsed PHC string (PasswordHash)."""
+    ok: bool
+    alg: str
+    version: int
+    names: list[str]
+    values: list[str]
+    has_salt: bool
+    salt: str
+    has_hash: bool
+    tag: list[int]
+
+    def __init__(self) -> None:
+        self.ok = False
+        self.alg = ""
+        self.version = -1
+        self.names = []
+        self.values = []
+        self.has_salt = False
+        self.salt = ""
+        self.has_hash = False
+        self.tag = []
+
+
+def phc_params_ok(field: str, h: PhcHash) -> bool:
+    """ParamsString::from_str: at most 127 bytes, `name=value` pairs separated by commas."""
+    if len(field) > 127:
+        return False
+    if field == "":
+        return True
+    pairs: list[str] = field.split(",")
+    for pair in pairs:
+        parts: list[str] = pair.split("=")
+        if len(parts) < 2:
+            return False
+        if not phc_ident_ok(parts[0]):
+            return False
+        if not phc_value_ok(parts[1]):
+            return False
+        if len(parts) > 2:
+            return False
+        h.names.append(parts[0])
+        h.values.append(parts[1])
+    return True
+
+
+def phc_salt_ok(s: str) -> bool:
+    """Salt::from_b64: 4 to 64 bytes of [A-Za-z0-9/+.-]."""
+    n: int = len(s)
+    if n < 4 or n > 64:
+        return False
+    return phc_value_ok(s)
+
+
+def phc_parse(s: str) -> PhcHash:
+    """PasswordHash::new."""
+    h: PhcHash = PhcHash()
+    if s == "":
+        return h
+    fields: list[str] = s.split("$")
+    nf: int = len(fields)
+    if fields[0] != "":
+        return h
+    at: int = 1
+    if at >= nf:
+        return h
+    if not phc_ident_ok(fields[at]):
+        return h
+    h.alg = fields[at]
+    at += 1
+    # v=<version>
+    if at < nf:
+        f: str = fields[at]
+        if f.startswith("v=") and f.find(",") < 0:
+            rest: str = f[2:len(f)]
+            if not phc_value_ok(rest):
+                return h
+            v: int = phc_decimal(rest)
+            if v < 0:
+                return h
+            h.version = v
+            at += 1
+    # <param>=<value>(,...)
+    if at < nf:
+        f2: str = fields[at]
+        if f2.find("=") >= 0:
+            if not phc_params_ok(f2, h):
+                return h
+            at += 1
+    if at < nf:
+        if not phc_salt_ok(fields[at]):
+            return h
+        h.has_salt = True
+        h.salt = fields[at]
+        at += 1
+    if at < nf:
+        d: PhcBytes = phc_b64_decode(fields[at], 64)
+        if not d.ok or len(d.data) < 10 or len(d.data) > 64:
+            return h
+        h.has_hash = True
+        h.tag = d.data
+        at += 1
+    if at < nf:
+        return h
+    h.ok = True
+    return h
+
+
+def phc_phc_ok(s: str) -> bool:
+    """PasswordHash::new(s).is_ok()."""
+    return phc_parse(s).ok
+
+
+class PhcParams:
+    ok: bool
+    m: int
+    t: int
+    p: int
+    data: list[int]
+
+    def __init__(self) -> None:
+        self.ok = False
+        self.m = 19456
+        self.t = 2
+        self.p = 1
+        self.data = []
+
+
+def phc_params_of(h: PhcHash) -> PhcParams:
+    """Params::try_from(&PasswordHash): m / t / p as decimals, `keyid` (at most 8 bytes of B64) and `data`
+    (at most 32), nothing else; the tag length comes from the stored hash; Params::new limits."""
+    r: PhcParams = PhcParams()
+    n: int = len(h.names)
+    i: int = 0
+    while i < n:
+        name: str = h.names[i]
+        value: str = h.values[i]
+        if name == "m" or name == "t" or name == "p":
+            d: int = phc_decimal(value)
+            if d < 0:
+                return r
+            if name == "m":
+                r.m = d
+            elif name == "t":
+                r.t = d
+            else:
+                r.p = d
+        elif name == "keyid":
+            k: PhcBytes = phc_b64_decode(value, 8)
+            if not k.ok:
+                return r
+        elif name == "data":
+            a: PhcBytes = phc_b64_decode(value, 32)
+            if not a.ok:
+                return r
+            r.data = a.data
+        else:
+            return r
+        i += 1
+    tag_len: int = 32
+    if h.has_hash:
+        tag_len = len(h.tag)
+    if not ar_geometry_ok(r.m, r.t, r.p, tag_len):
+        return r
+    r.ok = True
+    return r
+
+
+def phc_utf8(text: str) -> list[int]:
+    z: list[u8] = text.encode_utf8z()
+    out: list[int] = []
+    i: int = 0
+    n: int = len(z) - 1
+    while i < n:
+        out.append(int(z[i]))
+        i += 1
+    return out
+
+
+def phc_ct_equal(a: list[int], b: list[int]) -> bool:
+    if len(a) != len(b):
+        return False
+    acc: int = 0
+    i: int = 0
+    while i < len(a):
+        acc = acc | (a[i] ^ b[i])
+        i += 1
+    return acc == 0
+
+
+def phc_verify(stored: str, password: str) -> bool:
+    """Argon2::default().verify_password(password, &PasswordHash::new(stored)) is Ok."""
+    h: PhcHash = phc_parse(stored)
+    if not h.ok or not h.has_salt or not h.has_hash:
+        return False
+    algo: int = -1
+    if h.alg == "argon2d":
+        algo = AR_D
+    elif h.alg == "argon2i":
+        algo = AR_I
+    elif h.alg == "argon2id":
+        algo = AR_ID
+    if algo < 0:
+        return False
+    version: int = 19
+    if h.version >= 0:
+        if h.version != 16 and h.version != 19:
+            return False
+        version = h.version
+    pr: PhcParams = phc_params_of(h)
+    if not pr.ok:
+        return False
+    sd: PhcBytes = phc_b64_decode(h.salt, 64)
+    if not sd.ok or len(sd.data) < 8:
+        return False
+    if pr.m > AR_MAX_KIB:
+        return False
+    tag: list[int] = ar_hash(algo, version, pr.m, pr.t, pr.p, phc_utf8(password), sd.data, pr.data, len(h.tag))
+    return phc_ct_equal(tag, h.tag)
+
+
+def phc_hash_with_salt(password: str, salt: list[int]) -> str:
+    """users::hash with the given 16 salt bytes: Argon2id v=19 m=19456 t=2 p=1, 32-byte tag."""
+    tag: list[int] = ar_hash(AR_ID, 19, 19456, 2, 1, phc_utf8(password), salt, [], 32)
+    return "$argon2id$v=19$m=19456,t=2,p=1$" + phc_b64_encode(salt) + "$" + phc_b64_encode(tag)
