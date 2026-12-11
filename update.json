@@ -21,10 +21,7 @@
     }
   },
   "imports": [
-    "argon2",
-    "blake2b",
-    "argon2_modes",
-    "argon2_phc"
+    "argon2"
   ],
   "verified_targets": [
     "windows-x64"

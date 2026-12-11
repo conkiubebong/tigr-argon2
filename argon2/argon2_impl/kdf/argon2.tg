@@ -28,7 +28,7 @@
 # structure for that one piece, since the RFC text itself has no formula to
 # check it against.
 
-from blake2b import blake2b_rotr, u64_to_le_bytes, blake2b
+from argon2.argon2_impl.hash.blake2b import blake2b_rotr, u64_to_le_bytes, blake2b
 
 # ---- Argon2 (RFC 9106) ----
 
